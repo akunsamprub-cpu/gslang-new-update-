@@ -1,3 +1,4 @@
+
 const express = require("express");
 const OpenAI = require("openai");
 
@@ -13,7 +14,7 @@ app.get("/", (req, res) => {
 const API_KEY = process.env.GROQ_API_KEY;
 
 if (!API_KEY) {
-  console.warn("Missing GROQ_API_KEY environment variable.");
+  console.error("ERROR: Missing GROQ_API_KEY");
 }
 
 // Groq client
@@ -22,60 +23,66 @@ const client = new OpenAI({
   baseURL: "https://api.groq.com/openai/v1"
 });
 
-// translate route
+// Translate route
 app.get("/translate", async (req, res) => {
   try {
     const text = req.query.text;
 
-    if (!text) {
+    if (!text || !text.trim()) {
       return res.status(400).send("error: no text provided");
+    }
+
+    if (!API_KEY) {
+      return res.status(500).send("error: missing api key");
     }
 
     const response = await client.chat.completions.create({
       model: "openai/gpt-oss-120b",
-      temperature: 1.2,
+
+      reasoning_effort: "low",
+      include_reasoning: false,
+
+      temperature: 0.7,
       top_p: 0.95,
-      max_tokens: 60,
+      max_completion_tokens: 300,
+
       messages: [
         {
           role: "system",
           content: `
-YOU ARE A STREET SLANG TRANSLATOR.
+YOU ARE A NATURAL ENGLISH SLANG TRANSLATOR.
 
-RULES (VERY STRICT):
-
-- Convert Indonesian into aggressive natural English slang
-- NEVER use formal English
-- NEVER use quotation marks (no " or ')
-- NEVER use short forms like u, r, 4, 2
-- ALWAYS write full words (you, are, for, to)
-- MAX 1 SHORT sentence only
-- NO explanations
-- NO formatting symbols
-- NO emoji
-- NO extra punctuation style
-- MUST sound like real street talk
+RULES:
+- Convert Indonesian into natural conversational English slang.
+- Never use formal English.
+- Never use quotation marks.
+- Never use abbreviations like u, r, 4 or 2.
+- Always write complete words.
+- Maximum one short sentence.
+- No explanations.
+- No formatting.
+- No emojis.
 
 STYLE:
-- natural human speech
-- gangster / hood tone
-- raw conversation style
+- Natural everyday conversation.
+- Casual street slang.
+- Human sounding English.
 
 EXAMPLES:
 
 lu ngapain disini
-→ yo what the hell you doing here
+-> Yo, what are you doing here?
 
 gua mau pergi
-→ I am out of here right now
+-> I am out of here right now.
 
 jangan ganggu aku
-→ dont mess with me
+-> Do not mess with me.
 
 kalian pergi saja
-→ yall better leave right now
+-> Yall better leave right now.
 
-NOW TRANSLATE:
+Return ONLY the translated sentence.
 `
         },
         {
@@ -85,26 +92,38 @@ NOW TRANSLATE:
       ]
     });
 
-    const output =
-      response?.choices?.[0]?.message?.content?.trim();
+    const message = response?.choices?.[0]?.message;
+
+    const output = typeof message?.content === "string"
+      ? message.content.trim()
+      : "";
+
+    console.log("Groq finish reason:", response?.choices?.[0]?.finish_reason);
+    console.log("Groq output:", output);
 
     if (!output) {
-      return res.status(500).send("error: empty response");
+      console.error("Empty output. Message:", message);
+      return res.status(502).send("error: empty response from model");
     }
 
-    // extra safety remove quotes kalau AI masih degil
-    const cleanOutput = output.replace(/["']/g, "");
+    const cleanOutput = output.replace(/["']/g, "").trim();
 
-    res.send(cleanOutput);
+    return res.status(200).send(cleanOutput);
 
   } catch (err) {
-    console.error(err);
-    res.status(500).send("error: api failed");
+    console.error("GROQ ERROR:", {
+      message: err.message,
+      status: err.status,
+      code: err.code
+    });
+
+    return res.status(500).send("error: api failed");
   }
 });
 
-// start server
+// Start server
 const PORT = process.env.PORT || 3000;
+
 app.listen(PORT, () => {
   console.log("Server running on port " + PORT);
 });
